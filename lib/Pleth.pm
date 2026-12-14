@@ -24,6 +24,16 @@ get '/v1/next/:n' => sub {
 	};
 };
 
+get '/v1/backup' => sub {
+	status 200;
+	return dat->backup;
+};
+
+post '/v1/reconcile' => sub {
+	dat->reconcile;
+	status 204;
+};
+
 post '/v1/scan' => sub {
 	dat->scan;
 	status 200;
@@ -31,6 +41,13 @@ post '/v1/scan' => sub {
 		total => dat->total_obs,
 		seen  => dat->scanned_obs,
 	};
+};
+
+get '/v1/tags' => sub {
+	status 200;
+	return {
+		tags => dat->tags,
+	}
 };
 
 get '/v1/obs' => sub {

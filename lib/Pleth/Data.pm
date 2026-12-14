@@ -7,6 +7,7 @@ use JSON;
 use Digest::SHA;
 use Image::ExifTool qw/:Public/;
 use File::Find;
+use Encode;
 
 use Pleth::Env;
 
@@ -15,6 +16,7 @@ sub new {
 
 	return bless({
 		rd => Redis->new(
+			encoding => undef,
 			server => Pleth::Env->redis,
 		),
 	}, $class);
@@ -40,6 +42,45 @@ sub obs {
 	my ($self) = @_;
 	return map { $self->get($_) }
 		$self->{rd}->smembers('scanned');
+}
+
+sub backup {
+	my ($self) = @_;
+	return {
+		scanned   => [$self->obs],
+		unscanned => [map { $self->get($_) } $self->{rd}->smembers('unscanned')],
+		tags      => $self->tags,
+	};
+}
+
+sub tags {
+	my ($self) = @_;
+	my %raw = $self->{rd}->zrange("tags", "0", "-1", "withscores");
+	return { map { decode("utf-8", $_) => $raw{$_} } keys %raw };
+}
+
+sub reconcile {
+	my ($self) = @_;
+	return $self->reconcile_tags;
+}
+
+sub reconcile_tags {
+	my ($self) = @_;
+	my %tags;
+
+	for my $k ($self->{rd}->smembers('scanned')) {
+		my $ob = $self->get($k);
+		for (@{$ob->{tags} || []}) {
+			my $t = encode("utf-8", $_);
+			$tags{$t}++;
+		}
+	}
+
+	for (keys %tags) {
+		$self->{rd}->zadd("tags-new", "$tags{$_}", "$_")
+	}
+	$self->{rd}->rename("tags-new", "tags");
+	return $self;
 }
 
 sub get {
